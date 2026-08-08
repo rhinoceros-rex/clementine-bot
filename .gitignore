@@ -1,0 +1,13 @@
+.env
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+data/bot.db
+data/bot.db-*
+.pytest_cache/
+.mypy_cache/
+.idea/
+.vscode/

@@ -1,0 +1,49 @@
+{
+  "empty_chance": 0.08,
+  "group_size": [1, 6],
+  "rarity_weights": {
+    "common": 50,
+    "uncommon": 28,
+    "rare": 14,
+    "epic": 6,
+    "legendary": 2
+  },
+  "variants": [
+    {
+      "id": "walker",
+      "name": "Walker",
+      "rarity": "common",
+      "description": ""
+    },
+    {
+      "id": "crawler",
+      "name": "Crawler",
+      "rarity": "common",
+      "description": ""
+    },
+    {
+      "id": "sprinter",
+      "name": "Sprinter",
+      "rarity": "uncommon",
+      "description": ""
+    },
+    {
+      "id": "intruder",
+      "name": "Intruder",
+      "rarity": "rare",
+      "description": ""
+    },
+    {
+      "id": "grinner",
+      "name": "Grinner",
+      "rarity": "epic",
+      "description": ""
+    },
+    {
+      "id": "bloater",
+      "name": "Bloater",
+      "rarity": "legendary",
+      "description": ""
+    }
+  ]
+}

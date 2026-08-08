@@ -1,0 +1,42 @@
+[
+  {
+    "id": "bandage",
+    "name": "Bandage",
+    "description": "",
+    "rarity": "common",
+    "usable": true,
+    "effect": "heal_minor"
+  },
+  {
+    "id": "crowbar",
+    "name": "Crowbar",
+    "description": "",
+    "rarity": "uncommon",
+    "usable": false,
+    "effect": ""
+  },
+  {
+    "id": "medkit",
+    "name": "Medkit",
+    "description": "",
+    "rarity": "uncommon",
+    "usable": true,
+    "effect": "heal_major"
+  },
+  {
+    "id": "antibiotics",
+    "name": "Antibiotics",
+    "description": "",
+    "rarity": "rare",
+    "usable": true,
+    "effect": "cure"
+  },
+  {
+    "id": "canned_beans",
+    "name": "Canned Beans",
+    "description": "",
+    "rarity": "common",
+    "usable": false,
+    "effect": ""
+  }
+]
