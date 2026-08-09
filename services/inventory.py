@@ -1,4 +1,4 @@
-"""Inventory operations."""
+"""Inventory operations (character-scoped)."""
 
 from __future__ import annotations
 
@@ -113,99 +113,91 @@ class InventoryService:
             (limit,),
         )
 
-    async def get_inventory(self, guild_id: int, user_id: int) -> list:
-        await self.db.ensure_player(guild_id, user_id)
+    async def get_inventory(self, character_id: int) -> list:
         return await self.db.fetchall(
             """
             SELECT i.item_id, i.name, i.description, i.rarity, i.usable, i.effect, inv.quantity
             FROM inventory inv
             JOIN items i ON i.item_id = inv.item_id
-            WHERE inv.guild_id = ? AND inv.user_id = ? AND inv.quantity > 0
+            WHERE inv.character_id = ? AND inv.quantity > 0
             ORDER BY i.name
             """,
-            (guild_id, user_id),
+            (character_id,),
         )
 
-    async def get_owned_item(self, guild_id: int, user_id: int, item_id: str):
+    async def get_owned_item(self, character_id: int, item_id: str):
         return await self.db.fetchone(
             """
             SELECT inv.quantity, i.*
             FROM inventory inv
             JOIN items i ON i.item_id = inv.item_id
-            WHERE inv.guild_id = ? AND inv.user_id = ? AND inv.item_id = ? AND inv.quantity > 0
+            WHERE inv.character_id = ? AND inv.item_id = ? AND inv.quantity > 0
             """,
-            (guild_id, user_id, item_id),
+            (character_id, item_id),
         )
 
-    async def add_item(self, guild_id: int, user_id: int, item_id: str, quantity: int = 1) -> int:
+    async def add_item(self, character_id: int, item_id: str, quantity: int = 1) -> int:
         if quantity <= 0:
             raise BotError("Quantity must be positive.")
         await self.get_item(item_id)
-        await self.db.ensure_player(guild_id, user_id)
         await self.db.execute(
             """
-            INSERT INTO inventory (guild_id, user_id, item_id, quantity)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(guild_id, user_id, item_id) DO UPDATE SET
+            INSERT INTO inventory (character_id, item_id, quantity)
+            VALUES (?, ?, ?)
+            ON CONFLICT(character_id, item_id) DO UPDATE SET
                 quantity = quantity + excluded.quantity
             """,
-            (guild_id, user_id, item_id, quantity),
+            (character_id, item_id, quantity),
         )
         await self.db.commit()
-        row = await self.get_owned_item(guild_id, user_id, item_id)
+        row = await self.get_owned_item(character_id, item_id)
         return int(row["quantity"]) if row else quantity
 
-    async def add_item_no_commit(
-        self, guild_id: int, user_id: int, item_id: str, quantity: int = 1
-    ) -> None:
+    async def add_item_no_commit(self, character_id: int, item_id: str, quantity: int = 1) -> None:
         if quantity <= 0:
             raise BotError("Quantity must be positive.")
         await self.get_item(item_id)
-        await self.db.ensure_player(guild_id, user_id)
         await self.db.execute(
             """
-            INSERT INTO inventory (guild_id, user_id, item_id, quantity)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(guild_id, user_id, item_id) DO UPDATE SET
+            INSERT INTO inventory (character_id, item_id, quantity)
+            VALUES (?, ?, ?)
+            ON CONFLICT(character_id, item_id) DO UPDATE SET
                 quantity = quantity + excluded.quantity
             """,
-            (guild_id, user_id, item_id, quantity),
+            (character_id, item_id, quantity),
         )
 
-    async def remove_item(self, guild_id: int, user_id: int, item_id: str, quantity: int = 1) -> int:
+    async def remove_item(self, character_id: int, item_id: str, quantity: int = 1) -> int:
         if quantity <= 0:
             raise BotError("Quantity must be positive.")
-        row = await self.get_owned_item(guild_id, user_id, item_id)
+        row = await self.get_owned_item(character_id, item_id)
         if row is None or int(row["quantity"]) < quantity:
             have = int(row["quantity"]) if row else 0
             raise BotError(f"Not enough items. Need {quantity}, have {have}.")
         new_qty = int(row["quantity"]) - quantity
         if new_qty == 0:
             await self.db.execute(
-                """
-                DELETE FROM inventory
-                WHERE guild_id = ? AND user_id = ? AND item_id = ?
-                """,
-                (guild_id, user_id, item_id),
+                "DELETE FROM inventory WHERE character_id = ? AND item_id = ?",
+                (character_id, item_id),
             )
         else:
             await self.db.execute(
                 """
                 UPDATE inventory SET quantity = ?
-                WHERE guild_id = ? AND user_id = ? AND item_id = ?
+                WHERE character_id = ? AND item_id = ?
                 """,
-                (new_qty, guild_id, user_id, item_id),
+                (new_qty, character_id, item_id),
             )
         await self.db.commit()
         return new_qty
 
-    async def use_item(self, guild_id: int, user_id: int, item_id: str) -> dict:
-        row = await self.get_owned_item(guild_id, user_id, item_id)
+    async def use_item(self, character_id: int, item_id: str) -> dict:
+        row = await self.get_owned_item(character_id, item_id)
         if row is None:
-            raise BotError("You don't have that item.")
+            raise BotError("That character doesn't have that item.")
         if not int(row["usable"]):
             raise BotError(f"**{row['name']}** can't be used.")
-        await self.remove_item(guild_id, user_id, item_id, 1)
+        await self.remove_item(character_id, item_id, 1)
         effect = row["effect"] or "none"
         messages = {
             "heal_minor": "You patch yourself up. Feeling a bit better.",

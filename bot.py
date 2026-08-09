@@ -11,6 +11,7 @@ from discord.ext import commands
 
 import config
 from db.database import Database
+from services.characters import CharacterService
 from services.cooldowns import CooldownService
 from services.economy import EconomyService
 from services.encounter import EncounterService
@@ -26,20 +27,24 @@ logging.basicConfig(
 log = logging.getLogger("clementine-bot")
 
 COG_EXTENSIONS = (
+    "cogs.characters",
     "cogs.economy",
     "cogs.inventory",
     "cogs.shop",
     "cogs.scavenge",
     "cogs.encounter",
     "cogs.admin",
+    "cogs.mentions",
 )
 
 
 class ClementineBot(commands.Bot):
     def __init__(self) -> None:
         intents = discord.Intents.default()
+        intents.message_content = True  # required to see @mentions in messages
         super().__init__(command_prefix="!", intents=intents)
         self.db = Database()
+        self.characters = CharacterService(self.db)
         self.economy = EconomyService(self.db)
         self.inventory = InventoryService(self.db)
         self.shop = ShopService(self.db, self.economy, self.inventory)

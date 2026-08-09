@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import config
-from utils.checks import require_guild
+from utils.checks import owned_character_autocomplete, require_guild
 from utils.embeds import BotError, error_embed, success_embed
 
 
@@ -20,23 +20,41 @@ class Scavenge(commands.Cog):
         interaction: discord.Interaction,
         current: str,
     ) -> list[app_commands.Choice[str]]:
-        locations = self.bot.scavenge.search_locations(current) if current else self.bot.scavenge.get_locations()
+        locations = (
+            self.bot.scavenge.search_locations(current)
+            if current
+            else self.bot.scavenge.get_locations()
+        )
         return [
             app_commands.Choice(name=loc["name"], value=loc["id"])
             for loc in locations[:25]
         ]
 
     @app_commands.command(name="scavenge", description="Search a location for loot")
-    @app_commands.describe(location="Where to scavenge")
-    @app_commands.autocomplete(location=location_autocomplete)
-    async def scavenge(self, interaction: discord.Interaction, location: str) -> None:
+    @app_commands.describe(
+        character="Your registered character",
+        location="Where to scavenge",
+    )
+    @app_commands.autocomplete(
+        character=owned_character_autocomplete,
+        location=location_autocomplete,
+    )
+    async def scavenge(
+        self,
+        interaction: discord.Interaction,
+        character: str,
+        location: str,
+    ) -> None:
         try:
             guild = require_guild(interaction)
-            await self.bot.cooldowns.check(guild.id, interaction.user.id, "scavenge")
-            result = await self.bot.scavenge.scavenge(guild.id, interaction.user.id, location)
+            char = await self.bot.characters.require_owned(
+                guild.id, interaction.user.id, character, username=interaction.user.name
+            )
+            character_id = int(char["id"])
+            await self.bot.cooldowns.check(character_id, "scavenge")
+            result = await self.bot.scavenge.scavenge(character_id, location)
             await self.bot.cooldowns.set(
-                guild.id,
-                interaction.user.id,
+                character_id,
                 "scavenge",
                 config.SCAVENGE_COOLDOWN_SECONDS,
             )
@@ -45,7 +63,7 @@ class Scavenge(commands.Cog):
             if result["empty"]:
                 embed = success_embed(
                     f"Scavenge: {loc['name']}",
-                    "You search thoroughly… and come up empty-handed.",
+                    f"**{char['name']}** searches thoroughly… and comes up empty-handed.",
                 )
             else:
                 lines = [
@@ -54,9 +72,10 @@ class Scavenge(commands.Cog):
                 ]
                 embed = success_embed(
                     f"Scavenge: {loc['name']}",
-                    "You found:\n" + "\n".join(lines),
+                    f"**{char['name']}** found:\n" + "\n".join(lines),
                 )
-                embed.set_footer(text=loc.get("description", ""))
+                if loc.get("description"):
+                    embed.set_footer(text=loc["description"])
             await interaction.response.send_message(embed=embed)
         except BotError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)

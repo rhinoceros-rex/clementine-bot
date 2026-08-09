@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.checks import require_guild
+from utils.checks import owned_character_autocomplete, require_guild
 from utils.embeds import BotError, error_embed, success_embed
 
 
@@ -14,18 +14,17 @@ class Inventory(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
 
-    @app_commands.command(name="inventory", description="View your inventory")
-    @app_commands.describe(user="Whose inventory to view (defaults to you)")
-    async def inventory(
-        self,
-        interaction: discord.Interaction,
-        user: discord.Member | None = None,
-    ) -> None:
+    @app_commands.command(name="inventory", description="View a character's inventory")
+    @app_commands.describe(character="Your registered character")
+    @app_commands.autocomplete(character=owned_character_autocomplete)
+    async def inventory(self, interaction: discord.Interaction, character: str) -> None:
         try:
             guild = require_guild(interaction)
-            target = user or interaction.user
-            rows = await self.bot.inventory.get_inventory(guild.id, target.id)
-            embed = success_embed(f"{target.display_name}'s Inventory")
+            char = await self.bot.characters.require_owned(
+                guild.id, interaction.user.id, character, username=interaction.user.name
+            )
+            rows = await self.bot.inventory.get_inventory(int(char["id"]))
+            embed = success_embed(f"{char['name']}'s Inventory")
             if not rows:
                 embed.description = "Empty. Go scavenge or hit the shop."
             else:
@@ -33,7 +32,6 @@ class Inventory(commands.Cog):
                     f"**{row['name']}** ×{row['quantity']} `({row['rarity']})`"
                     for row in rows
                 ]
-                # Keep under Discord field limits
                 chunk = "\n".join(lines[:40])
                 if len(lines) > 40:
                     chunk += f"\n…and {len(lines) - 40} more"
@@ -49,7 +47,19 @@ class Inventory(commands.Cog):
     ) -> list[app_commands.Choice[str]]:
         if interaction.guild is None:
             return []
-        rows = await self.bot.inventory.get_inventory(interaction.guild.id, interaction.user.id)
+        # Prefer the character option already chosen in this command
+        character_name = None
+        if interaction.namespace is not None:
+            character_name = getattr(interaction.namespace, "character", None)
+        if not character_name:
+            return []
+        try:
+            char = await self.bot.characters.require_owned(
+                interaction.guild.id, interaction.user.id, character_name
+            )
+        except BotError:
+            return []
+        rows = await self.bot.inventory.get_inventory(int(char["id"]))
         current_l = current.lower()
         choices: list[app_commands.Choice[str]] = []
         for row in rows:
@@ -67,15 +77,26 @@ class Inventory(commands.Cog):
                 break
         return choices
 
-    @app_commands.command(name="use", description="Use a usable item from your inventory")
-    @app_commands.describe(item="Item to use")
-    @app_commands.autocomplete(item=item_autocomplete)
-    async def use(self, interaction: discord.Interaction, item: str) -> None:
+    @app_commands.command(name="use", description="Use a usable item from a character's inventory")
+    @app_commands.describe(character="Your registered character", item="Item to use")
+    @app_commands.autocomplete(
+        character=owned_character_autocomplete,
+        item=item_autocomplete,
+    )
+    async def use(
+        self,
+        interaction: discord.Interaction,
+        character: str,
+        item: str,
+    ) -> None:
         try:
             guild = require_guild(interaction)
-            result = await self.bot.inventory.use_item(guild.id, interaction.user.id, item)
+            char = await self.bot.characters.require_owned(
+                guild.id, interaction.user.id, character, username=interaction.user.name
+            )
+            result = await self.bot.inventory.use_item(int(char["id"]), item)
             embed = success_embed(
-                f"Used {result['name']}",
+                f"{char['name']} used {result['name']}",
                 result["message"],
             )
             await interaction.response.send_message(embed=embed)

@@ -1,11 +1,11 @@
-"""Shop listings and purchases."""
+"""Shop listings and purchases (character-scoped balances/inventory)."""
 
 from __future__ import annotations
 
 from db.database import Database
 from services.economy import EconomyService
 from services.inventory import InventoryService
-from utils.embeds import BotError
+from utils.embeds import BotError, currency_label
 
 
 class ShopService:
@@ -99,7 +99,7 @@ class ShopService:
     async def buy(
         self,
         guild_id: int,
-        user_id: int,
+        character_id: int,
         item_id: str,
         quantity: int = 1,
     ) -> dict:
@@ -116,7 +116,7 @@ class ShopService:
 
         total = int(listing["price"]) * quantity
         try:
-            await self.economy.try_deduct(guild_id, user_id, total)
+            await self.economy.try_deduct(character_id, total)
 
             if stock != -1:
                 await self.db.execute(
@@ -127,13 +127,13 @@ class ShopService:
                     (quantity, guild_id, item_id),
                 )
 
-            await self.inventory.add_item_no_commit(guild_id, user_id, item_id, quantity)
+            await self.inventory.add_item_no_commit(character_id, item_id, quantity)
             await self.db.commit()
         except Exception:
             await self.db.conn.rollback()
             raise
 
-        balance = await self.economy.get_balance(guild_id, user_id)
+        balance = await self.economy.get_balance(character_id)
         return {
             "name": listing["name"],
             "quantity": quantity,

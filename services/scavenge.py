@@ -1,4 +1,4 @@
-"""Scavenge loot rolling."""
+"""Scavenge loot rolling (character-scoped inventory)."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class ScavengeService:
         ]
         return matches[:limit]
 
-    async def scavenge(self, guild_id: int, user_id: int, location_id: str) -> dict[str, Any]:
+    async def scavenge(self, character_id: int, location_id: str) -> dict[str, Any]:
         location = self.get_location(location_id)
 
         if random.random() < float(location.get("empty_chance", 0.1)):
@@ -61,7 +61,6 @@ class ScavengeService:
         for _ in range(drop_count):
             rarity = weighted_choice(rarity_weights)
             pool = pools.get(rarity) or []
-            # Fall back through rarities if pool empty
             if not pool:
                 for fallback in ("common", "uncommon", "rare", "epic", "legendary"):
                     if pools.get(fallback):
@@ -77,7 +76,7 @@ class ScavengeService:
 
         named: dict[str, dict[str, Any]] = {}
         for item_id, qty in finds.items():
-            await self.inventory.add_item_no_commit(guild_id, user_id, item_id, qty)
+            await self.inventory.add_item_no_commit(character_id, item_id, qty)
             item = await self.inventory.get_item(item_id)
             named[item_id] = {
                 "name": item["name"],

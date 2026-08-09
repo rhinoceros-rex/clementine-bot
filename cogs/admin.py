@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.checks import admin_check, require_guild
+from utils.checks import admin_check, guild_character_autocomplete, require_guild, sync_player
 from utils.embeds import BotError, currency_label, error_embed, success_embed
 
 
@@ -50,112 +50,285 @@ class Admin(commands.Cog):
                 break
         return choices
 
-    @admin.command(name="give-money", description="Give scraps to a user")
-    @app_commands.describe(user="Target user", amount="Amount to give")
+    @admin.command(
+        name="register-character",
+        description="Register a character for a Discord user",
+    )
+    @app_commands.describe(
+        user="Discord user who will own the character",
+        name="Character name (unique in this server)",
+        strength="Strength (0-5)",
+        dexterity="Dexterity (0-5)",
+        constitution="Constitution (0-5)",
+        intelligence="Intelligence (0-5)",
+        wisdom="Wisdom (0-5)",
+        charisma="Charisma (0-5)",
+    )
+    @admin_check()
+    async def register_character(
+        self,
+        interaction: discord.Interaction,
+        user: discord.Member,
+        name: str,
+        strength: app_commands.Range[int, 0, 5],
+        dexterity: app_commands.Range[int, 0, 5],
+        constitution: app_commands.Range[int, 0, 5],
+        intelligence: app_commands.Range[int, 0, 5],
+        wisdom: app_commands.Range[int, 0, 5],
+        charisma: app_commands.Range[int, 0, 5],
+    ) -> None:
+        try:
+            guild = require_guild(interaction)
+            await sync_player(self.bot.db, guild.id, interaction.user)
+            await sync_player(self.bot.db, guild.id, user)
+            character = await self.bot.characters.register(
+                guild.id,
+                user.id,
+                name,
+                strength=strength,
+                dexterity=dexterity,
+                constitution=constitution,
+                intelligence=intelligence,
+                wisdom=wisdom,
+                charisma=charisma,
+                username=user.name,
+            )
+            embed = success_embed(
+                "Character registered",
+                f"**{character['name']}** registered for **{user.name}** "
+                f"({user.mention}).\n\n"
+                + self.bot.characters.profile_lines(character),
+            )
+            await interaction.response.send_message(embed=embed)
+        except BotError as exc:
+            await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
+
+    @admin.command(
+        name="delete-character",
+        description="Delete a registered character",
+    )
+    @app_commands.describe(name="Character to delete")
+    @app_commands.autocomplete(name=guild_character_autocomplete)
+    @admin_check()
+    async def delete_character(
+        self,
+        interaction: discord.Interaction,
+        name: str,
+    ) -> None:
+        try:
+            guild = require_guild(interaction)
+            character = await self.bot.characters.delete(guild.id, name)
+            embed = success_embed(
+                "Character deleted",
+                f"**{character['name']}** and their inventory/balance were removed.",
+            )
+            await interaction.response.send_message(embed=embed)
+        except BotError as exc:
+            await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
+
+    @admin.command(name="set-status", description="Set a character's status")
+    @app_commands.describe(character="Registered character", status="Condition / status effect")
+    @app_commands.autocomplete(character=guild_character_autocomplete)
+    @app_commands.choices(
+        status=[
+            app_commands.Choice(name="Healthy", value="healthy"),
+            app_commands.Choice(name="Bruised", value="bruised"),
+            app_commands.Choice(name="Minorly injured", value="minorly_injured"),
+            app_commands.Choice(name="Injured", value="injured"),
+            app_commands.Choice(name="Critically injured", value="critically_injured"),
+            app_commands.Choice(name="Infected", value="infected"),
+            app_commands.Choice(name="Dead", value="dead"),
+        ]
+    )
+    @admin_check()
+    async def set_status(
+        self,
+        interaction: discord.Interaction,
+        character: str,
+        status: app_commands.Choice[str],
+    ) -> None:
+        try:
+            guild = require_guild(interaction)
+            char = await self.bot.characters.set_status(guild.id, character, status.value)
+            embed = success_embed(
+                "Status updated",
+                f"**{char['name']}** is now **{status.name}**.",
+            )
+            await interaction.response.send_message(embed=embed)
+        except BotError as exc:
+            await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
+
+    @admin.command(name="set-stats", description="Update a character's stats (0-5)")
+    @app_commands.describe(
+        character="Registered character",
+        strength="Strength (0-5)",
+        dexterity="Dexterity (0-5)",
+        constitution="Constitution (0-5)",
+        intelligence="Intelligence (0-5)",
+        wisdom="Wisdom (0-5)",
+        charisma="Charisma (0-5)",
+    )
+    @app_commands.autocomplete(character=guild_character_autocomplete)
+    @admin_check()
+    async def set_stats(
+        self,
+        interaction: discord.Interaction,
+        character: str,
+        strength: app_commands.Range[int, 0, 5] | None = None,
+        dexterity: app_commands.Range[int, 0, 5] | None = None,
+        constitution: app_commands.Range[int, 0, 5] | None = None,
+        intelligence: app_commands.Range[int, 0, 5] | None = None,
+        wisdom: app_commands.Range[int, 0, 5] | None = None,
+        charisma: app_commands.Range[int, 0, 5] | None = None,
+    ) -> None:
+        try:
+            guild = require_guild(interaction)
+            char = await self.bot.characters.set_stats(
+                guild.id,
+                character,
+                strength=strength,
+                dexterity=dexterity,
+                constitution=constitution,
+                intelligence=intelligence,
+                wisdom=wisdom,
+                charisma=charisma,
+            )
+            embed = success_embed(
+                "Stats updated",
+                f"**{char['name']}**\n\n" + self.bot.characters.profile_lines(char),
+            )
+            await interaction.response.send_message(embed=embed)
+        except BotError as exc:
+            await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
+
+    @admin.command(name="give-money", description="Give scraps to a character")
+    @app_commands.describe(character="Registered character", amount="Amount to give")
+    @app_commands.autocomplete(character=guild_character_autocomplete)
     @admin_check()
     async def give_money(
         self,
         interaction: discord.Interaction,
-        user: discord.Member,
+        character: str,
         amount: app_commands.Range[int, 1, 1_000_000],
     ) -> None:
         try:
             guild = require_guild(interaction)
-            balance = await self.bot.economy.add_scraps(guild.id, user.id, amount)
+            char = await self.bot.characters.get_by_name(guild.id, character)
+            balance = await self.bot.economy.add_scraps(int(char["id"]), amount)
             embed = success_embed(
                 "Funds added",
-                f"Gave **{currency_label(amount)}** to **{user.display_name}**.\n"
+                f"Gave **{currency_label(amount)}** to **{char['name']}**.\n"
                 f"New balance: **{currency_label(balance)}**.",
             )
             await interaction.response.send_message(embed=embed)
         except BotError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
 
-    @admin.command(name="take-money", description="Remove scraps from a user")
-    @app_commands.describe(user="Target user", amount="Amount to remove")
+    @admin.command(name="take-money", description="Remove scraps from a character")
+    @app_commands.describe(character="Registered character", amount="Amount to remove")
+    @app_commands.autocomplete(character=guild_character_autocomplete)
     @admin_check()
     async def take_money(
         self,
         interaction: discord.Interaction,
-        user: discord.Member,
+        character: str,
         amount: app_commands.Range[int, 1, 1_000_000],
     ) -> None:
         try:
             guild = require_guild(interaction)
+            char = await self.bot.characters.get_by_name(guild.id, character)
             balance = await self.bot.economy.remove_scraps(
-                guild.id, user.id, amount, floor_zero=True
+                int(char["id"]), amount, floor_zero=True
             )
             embed = success_embed(
                 "Funds removed",
-                f"Took **{currency_label(amount)}** from **{user.display_name}**.\n"
+                f"Took **{currency_label(amount)}** from **{char['name']}**.\n"
                 f"New balance: **{currency_label(balance)}**.",
             )
             await interaction.response.send_message(embed=embed)
         except BotError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
 
-    @admin.command(name="set-balance", description="Set a user's scraps balance")
-    @app_commands.describe(user="Target user", amount="Absolute balance")
+    @admin.command(name="set-balance", description="Set a character's scraps balance")
+    @app_commands.describe(character="Registered character", amount="Absolute balance")
+    @app_commands.autocomplete(character=guild_character_autocomplete)
     @admin_check()
     async def set_balance(
         self,
         interaction: discord.Interaction,
-        user: discord.Member,
+        character: str,
         amount: app_commands.Range[int, 0, 1_000_000_000],
     ) -> None:
         try:
             guild = require_guild(interaction)
-            balance = await self.bot.economy.set_balance(guild.id, user.id, amount)
+            char = await self.bot.characters.get_by_name(guild.id, character)
+            balance = await self.bot.economy.set_balance(int(char["id"]), amount)
             embed = success_embed(
                 "Balance set",
-                f"**{user.display_name}** now has **{currency_label(balance)}**.",
+                f"**{char['name']}** now has **{currency_label(balance)}**.",
             )
             await interaction.response.send_message(embed=embed)
         except BotError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
 
-    @admin.command(name="give-item", description="Give an item to a user")
-    @app_commands.describe(user="Target user", item="Item id", quantity="How many")
-    @app_commands.autocomplete(item=catalog_autocomplete)
+    @admin.command(name="give-item", description="Give an item to a character")
+    @app_commands.describe(
+        character="Registered character",
+        item="Item id",
+        quantity="How many",
+    )
+    @app_commands.autocomplete(
+        character=guild_character_autocomplete,
+        item=catalog_autocomplete,
+    )
     @admin_check()
     async def give_item(
         self,
         interaction: discord.Interaction,
-        user: discord.Member,
+        character: str,
         item: str,
         quantity: app_commands.Range[int, 1, 999] = 1,
     ) -> None:
         try:
             guild = require_guild(interaction)
+            char = await self.bot.characters.get_by_name(guild.id, character)
             catalog = await self.bot.inventory.get_item(item)
-            qty = await self.bot.inventory.add_item(guild.id, user.id, item, quantity)
+            qty = await self.bot.inventory.add_item(int(char["id"]), item, quantity)
             embed = success_embed(
                 "Item granted",
-                f"Gave **{catalog['name']}** ×{quantity} to **{user.display_name}** "
+                f"Gave **{catalog['name']}** ×{quantity} to **{char['name']}** "
                 f"(now ×{qty}).",
             )
             await interaction.response.send_message(embed=embed)
         except BotError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
 
-    @admin.command(name="remove-item", description="Remove an item from a user")
-    @app_commands.describe(user="Target user", item="Item id", quantity="How many")
-    @app_commands.autocomplete(item=catalog_autocomplete)
+    @admin.command(name="remove-item", description="Remove an item from a character")
+    @app_commands.describe(
+        character="Registered character",
+        item="Item id",
+        quantity="How many",
+    )
+    @app_commands.autocomplete(
+        character=guild_character_autocomplete,
+        item=catalog_autocomplete,
+    )
     @admin_check()
     async def remove_item(
         self,
         interaction: discord.Interaction,
-        user: discord.Member,
+        character: str,
         item: str,
         quantity: app_commands.Range[int, 1, 999] = 1,
     ) -> None:
         try:
             guild = require_guild(interaction)
+            char = await self.bot.characters.get_by_name(guild.id, character)
             catalog = await self.bot.inventory.get_item(item)
-            remaining = await self.bot.inventory.remove_item(guild.id, user.id, item, quantity)
+            remaining = await self.bot.inventory.remove_item(int(char["id"]), item, quantity)
             embed = success_embed(
                 "Item removed",
-                f"Removed **{catalog['name']}** ×{quantity} from **{user.display_name}** "
+                f"Removed **{catalog['name']}** ×{quantity} from **{char['name']}** "
                 f"(remaining ×{remaining}).",
             )
             await interaction.response.send_message(embed=embed)

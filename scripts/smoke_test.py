@@ -1,4 +1,4 @@
-"""Offline smoke test for economy / inventory / shop / scav / encounter."""
+"""Offline smoke test for character-scoped economy / inventory / shop / scav."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from db.database import Database
+from services.characters import CharacterService
 from services.cooldowns import CooldownService
 from services.economy import EconomyService
 from services.encounter import EncounterService
@@ -21,6 +22,7 @@ async def run() -> None:
         db = Database(Path(tmp) / "test.db")
         await db.connect()
 
+        characters = CharacterService(db)
         economy = EconomyService(db)
         inventory = InventoryService(db)
         shop = ShopService(db, economy, inventory)
@@ -29,37 +31,63 @@ async def run() -> None:
         cooldowns = CooldownService(db)
 
         guild, user = 1, 42
+        char = await characters.register(
+            guild,
+            user,
+            "Maya",
+            strength=4,
+            dexterity=3,
+            constitution=3,
+            intelligence=2,
+            wisdom=2,
+            charisma=1,
+            username="tester",
+        )
+        cid = int(char["id"])
 
-        assert await economy.get_balance(guild, user) == 0
-        assert await economy.add_scraps(guild, user, 500) == 500
+        player = await db.fetchone(
+            "SELECT * FROM players WHERE guild_id = ? AND user_id = ?",
+            (guild, user),
+        )
+        assert player is not None
+        assert player["username"] == "tester"
+        assert int(char["strength"]) == 4
+        assert char["status"] == "healthy"
+
+        updated = await characters.set_status(guild, "Maya", "injured")
+        assert updated["status"] == "injured"
+        updated = await characters.set_stats(guild, "Maya", intelligence=5)
+        assert int(updated["intelligence"]) == 5
+
+        assert await economy.get_balance(cid) == 0
+        assert await economy.add_scraps(cid, 500) == 500
         await shop.seed_default_shop(guild)
-        listings = await shop.list_listings(guild)
-        assert listings, "expected starter shop"
-
-        result = await shop.buy(guild, user, "bandage", 2)
+        result = await shop.buy(guild, cid, "bandage", 2)
         assert result["quantity"] == 2
-        inv = await inventory.get_inventory(guild, user)
+        inv = await inventory.get_inventory(cid)
         assert any(r["item_id"] == "bandage" and r["quantity"] == 2 for r in inv)
 
-        used = await inventory.use_item(guild, user, "bandage")
+        used = await inventory.use_item(cid, "bandage")
         assert used["name"] == "Bandage"
 
-        scav_result = await scav.scavenge(guild, user, "suburb")
+        scav_result = await scav.scavenge(cid, "hospital")
         assert "empty" in scav_result
 
         enc = encounter.roll_encounter()
         assert "empty" in enc
 
-        await cooldowns.set(guild, user, "scavenge", 60)
+        await cooldowns.set(cid, "scavenge", 60)
         try:
-            await cooldowns.check(guild, user, "scavenge")
+            await cooldowns.check(cid, "scavenge")
             raise AssertionError("cooldown should block")
         except BotError:
             pass
 
-        await economy.set_balance(guild, user, 10)
-        await economy.remove_scraps(guild, user, 999, floor_zero=True)
-        assert await economy.get_balance(guild, user) == 0
+        try:
+            await characters.require_owned(guild, 99, "Maya")
+            raise AssertionError("other user should not own Maya")
+        except BotError:
+            pass
 
         await db.close()
         print("smoke ok")

@@ -1,4 +1,4 @@
-"""Cooldown tracking backed by SQLite."""
+"""Cooldown tracking backed by SQLite (character-scoped)."""
 
 from __future__ import annotations
 
@@ -12,13 +12,13 @@ class CooldownService:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    async def check(self, guild_id: int, user_id: int, command_key: str) -> None:
+    async def check(self, character_id: int, command_key: str) -> None:
         row = await self.db.fetchone(
             """
             SELECT expires_at FROM cooldowns
-            WHERE guild_id = ? AND user_id = ? AND command_key = ?
+            WHERE character_id = ? AND command_key = ?
             """,
-            (guild_id, user_id, command_key),
+            (character_id, command_key),
         )
         if row is None:
             return
@@ -28,19 +28,18 @@ class CooldownService:
 
     async def set(
         self,
-        guild_id: int,
-        user_id: int,
+        character_id: int,
         command_key: str,
         duration_seconds: int,
     ) -> None:
         expires_at = time.time() + duration_seconds
         await self.db.execute(
             """
-            INSERT INTO cooldowns (guild_id, user_id, command_key, expires_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(guild_id, user_id, command_key) DO UPDATE SET
+            INSERT INTO cooldowns (character_id, command_key, expires_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(character_id, command_key) DO UPDATE SET
                 expires_at = excluded.expires_at
             """,
-            (guild_id, user_id, command_key, expires_at),
+            (character_id, command_key, expires_at),
         )
         await self.db.commit()

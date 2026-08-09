@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.checks import require_guild
+from utils.checks import owned_character_autocomplete, require_guild, sync_player
 from utils.embeds import BotError, currency_label, error_embed, success_embed
 
 
@@ -18,6 +18,7 @@ class Shop(commands.Cog):
     async def shop(self, interaction: discord.Interaction) -> None:
         try:
             guild = require_guild(interaction)
+            await sync_player(self.bot.db, guild.id, interaction.user)
             await self.bot.shop.seed_default_shop(guild.id)
             listings = await self.bot.shop.list_listings(guild.id)
             embed = success_embed("Shop")
@@ -60,21 +61,32 @@ class Shop(commands.Cog):
                 break
         return choices
 
-    @app_commands.command(name="buy", description="Buy an item from the shop")
-    @app_commands.describe(item="Item to buy", quantity="How many (default 1)")
-    @app_commands.autocomplete(item=shop_item_autocomplete)
+    @app_commands.command(name="buy", description="Buy an item for a character")
+    @app_commands.describe(
+        character="Your registered character",
+        item="Item to buy",
+        quantity="How many (default 1)",
+    )
+    @app_commands.autocomplete(
+        character=owned_character_autocomplete,
+        item=shop_item_autocomplete,
+    )
     async def buy(
         self,
         interaction: discord.Interaction,
+        character: str,
         item: str,
         quantity: app_commands.Range[int, 1, 100] = 1,
     ) -> None:
         try:
             guild = require_guild(interaction)
-            result = await self.bot.shop.buy(guild.id, interaction.user.id, item, quantity)
+            char = await self.bot.characters.require_owned(
+                guild.id, interaction.user.id, character, username=interaction.user.name
+            )
+            result = await self.bot.shop.buy(guild.id, int(char["id"]), item, quantity)
             embed = success_embed(
                 "Purchase complete",
-                f"Bought **{result['name']}** ×{result['quantity']} for "
+                f"**{char['name']}** bought **{result['name']}** ×{result['quantity']} for "
                 f"**{currency_label(result['total'])}**.\n"
                 f"Balance: **{currency_label(result['balance'])}**.",
             )
